@@ -363,15 +363,12 @@ namespace OpenTabletDriver.Desktop.Interop.Input
                 CGEventSetDoubleValueField(_mouseEvent, CGEventField.tabletEventTiltY, -_tilt.Value.Y / 90.0);
             }
 
-            // This uses an undocumented flag that tells the system to automatically include the event flags in the event.
-            // It's a better approach than fetching the active event flags ourselves, as doing so can introduce a race condition
-            // (e.g., if a modifier key is released after we check its status but before the event is posted).
-            // However, this flag has not effects for synthetic keyboard events, so we manually set the flags if there are modifiers bindings.
-
-            if (_keyboard.getCurrentFlags() != 0)
-                CGEventSetFlags(_mouseEvent, _keyboard.getCurrentFlags());
-            else
-                CGEventSetFlags(_mouseEvent, ~0U);
+            // Previously this set every flag bit (~0U), relying on undocumented behavior where the system fills in the
+            // real modifier state. Report the real hardware modifier state explicitly instead, combined with any
+            // modifiers held by key bindings (synthetic keyboard events are not reflected in CGEventSourceFlagsState).
+            // These flags are not what stops pen clicks from activating windows on macOS 27 (upstream issue #5330).
+            var flags = CGEventSourceFlagsState(CGEventSourceStateHIDSystemState) | _keyboard.getCurrentFlags();
+            CGEventSetFlags(_mouseEvent, flags);
         }
 
         private void PostEvent()
