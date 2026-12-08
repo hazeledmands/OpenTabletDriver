@@ -12,8 +12,9 @@ namespace OpenTabletDriver.Desktop.Interop.Input.Absolute
     public class MacOSAbsolutePointer : MacOSVirtualMouse, IAbsolutePointer
     {
         private Vector2 _offset;
-        private Vector2? _lastPos;
-        private Vector2? _delta;
+        private Vector2? _lastEmittedPos;
+
+        protected override float DragDeadZoneRadius => 8;
 
         public MacOSAbsolutePointer()
         {
@@ -26,20 +27,20 @@ namespace OpenTabletDriver.Desktop.Interop.Input.Absolute
         public void SetPosition(Vector2 pos)
         {
             var newPos = pos - _offset;
-            _delta = newPos - _lastPos;
-            _lastPos = newPos;
-
             QueuePendingPosition(newPos.X, newPos.Y);
         }
 
         protected override void SetPendingPosition(IntPtr mouseEvent, float x, float y)
         {
             CGEventSetLocation(mouseEvent, new CGPoint(x, y));
-            if (_delta is not null)
+            // Delta is measured between posted locations, so a position held by the drag dead zone reports no movement.
+            var pos = new Vector2(x, y);
+            if (_lastEmittedPos is { } last)
             {
-                CGEventSetDoubleValueField(mouseEvent, CGEventField.mouseEventDeltaX, _delta.Value.X);
-                CGEventSetDoubleValueField(mouseEvent, CGEventField.mouseEventDeltaY, _delta.Value.Y);
+                CGEventSetDoubleValueField(mouseEvent, CGEventField.mouseEventDeltaX, pos.X - last.X);
+                CGEventSetDoubleValueField(mouseEvent, CGEventField.mouseEventDeltaY, pos.Y - last.Y);
             }
+            _lastEmittedPos = pos;
         }
 
         protected override void QueuePendingPositionFromSystem()
@@ -52,8 +53,7 @@ namespace OpenTabletDriver.Desktop.Interop.Input.Absolute
 
         protected override void ResetPendingPosition(IntPtr mouseEvent)
         {
-            _lastPos = null;
-            _delta = null;
+            _lastEmittedPos = null;
         }
     }
 }

@@ -19,5 +19,17 @@ namespace OpenTabletDriver.Native.OSX
 
         [DllImport(CFLib)]
         public static extern void CFRelease(IntPtr cf);
+
+        public const uint kCFStringEncodingUTF8 = 0x08000100;
+
+        [DllImport(CFLib)]
+        public static extern IntPtr CFRetain(IntPtr cf);
+
+        [DllImport(CFLib)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool CFEqual(IntPtr cf1, IntPtr cf2);
+
+        [DllImport(CFLib)]
+        public static extern IntPtr CFStringCreateWithCString(IntPtr allocator, string cStr, uint encoding);
     }
 }

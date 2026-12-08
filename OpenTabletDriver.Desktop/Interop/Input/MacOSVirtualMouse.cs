@@ -52,6 +52,14 @@ namespace OpenTabletDriver.Desktop.Interop.Input
         private IntPtr _mouseEvent;
         private readonly double _doubleClickIntervalInMs;
         private readonly MacOSVirtualKeyboard _keyboard;
+        private readonly DragDeadZone _dragDeadZone;
+        private static readonly Version OSVersion = Environment.OSVersion.Version;
+
+        /// <summary>
+        /// While a button is held, drag positions within this many points of the press point are
+        /// reported at the press point. 0 disables it.
+        /// </summary>
+        protected virtual float DragDeadZoneRadius => 0;
 
         public MacOSVirtualMouse()
         {
@@ -63,6 +71,7 @@ namespace OpenTabletDriver.Desktop.Interop.Input
             _mouseEvent = CGEventCreate(_eventSource);
             _keyboard = DesktopInterop.VirtualKeyboard as MacOSVirtualKeyboard
                         ?? throw new InvalidOperationException("Could not get virtual keyboard");
+            _dragDeadZone = new DragDeadZone(DragDeadZoneRadius);
         }
 
         public void MouseDown(MouseButton button)
@@ -101,6 +110,8 @@ namespace OpenTabletDriver.Desktop.Interop.Input
             {
                 // can send drag here
                 var lastButtonSet = IsButtonSet(_currButtonStates, _lastButton);
+                if (lastButtonSet)
+                    position = _dragDeadZone.Apply(position);
                 var cgEventType = ToDragCGEventType(_lastButton, lastButtonSet);
                 CGEventSetType(_mouseEvent, cgEventType);
                 SetPendingPosition(_mouseEvent, position.X, position.Y);
@@ -245,17 +256,29 @@ namespace OpenTabletDriver.Desktop.Interop.Input
                     if (DrainPendingPosition() is { } position)
                     {
                         SetPendingPosition(_mouseEvent, position.X, position.Y);
+                        if (currState && prevButtonStates == 0)
+                            _dragDeadZone.Begin(position);
                     }
                     CGEventSetIntegerValueField(_mouseEvent, CGEventField.mouseEventButtonNumber, i);
                     CGEventSetIntegerValueField(_mouseEvent, CGEventField.mouseEventClickState, _clickState); // clickState should be set to 1 (or more) during up, down, and drag events
                     ApplyTabletValues();
+
+                    var activateAt = currState && MacOSClickActivation.ShouldActivateOnPress(button, prevButtonStates != 0,
+                        CGEventSourceFlagsState(CGEventSourceStateHIDSystemState) | _keyboard.getCurrentFlags(), OSVersion)
+                        ? CGEventGetLocation(_mouseEvent)
+                        : (CGPoint?)null;
+
                     PostEvent();
+
+                    if (activateAt is { } location)
+                        MacOSClickActivation.ActivateAt(location);
                     _lastButton = button;
                 }
             }
 
             if (currButtonStates == 0)
             {
+                _dragDeadZone.End();
                 // no buttons are pressed, reset button to 0
                 CGEventSetIntegerValueField(_mouseEvent, CGEventField.mouseEventButtonNumber, 0);
             }
